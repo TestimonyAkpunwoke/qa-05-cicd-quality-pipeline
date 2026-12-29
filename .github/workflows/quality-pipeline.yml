@@ -261,3 +261,16 @@ jobs:
           fi
 
           echo "QUALITY GATE: PASS"
+    
+  deployment-authorization:
+    name: Deployment Authorization
+    runs-on: ubuntu-latest
+    needs: quality-gate
+    if: needs.quality-gate.result == 'success'
+
+    steps:
+      - name: Authorize deployment
+        run: |
+          echo "QUALITY GATE PASSED"
+          echo "Deployment is authorized."
+          echo "No production deployment was performed."
