@@ -46,11 +46,6 @@ jobs:
       - name: Run UI smoke tests
         working-directory: projects/qa-02
         run: npx playwright test --grep @smoke --project=chromium
-        
-      - name: Controlled failure simulation
-        run: |
-          echo "Simulating a failed mandatory validation."
-          exit 1
 
       - name: Upload UI test evidence
         if: always()
