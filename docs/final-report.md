@@ -1,147 +1,246 @@
-# Project 5 — CI/CD Quality Pipeline
+# QA-05: Central CI/CD Quality Pipeline — Final Report
 
-## 1. Project Overview
+## 1. Executive Summary
 
-**Project:** Central QA Quality Pipeline  
-**Objective:** Build a centralized CI/CD quality pipeline that validates multiple software projects, evaluates their quality, and controls deployment authorization based on validation results.
+QA-05 implements a centralized CI/CD quality pipeline that coordinates automated validation across three independent QA portfolio projects.
 
-The pipeline integrates automated testing and performance validation from three existing QA portfolio projects into one centralized workflow.
+The pipeline integrates:
 
-## 2. Architecture
+- UI automation from QA-02.
+- API automation from QA-03.
+- Performance smoke testing from QA-04.
 
-The pipeline coordinates three independent validation jobs:
+It consolidates their results through a central quality gate and controls deployment authorization based on the outcome.
 
-1. **UI Automation — Project 2**
-   - Playwright
-   - Chromium smoke tests
-   - HTML test reports and execution evidence
+The project demonstrates practical CI/CD orchestration, automated quality enforcement, evidence collection, failure handling, and repository governance.
 
-2. **API Automation — Project 3**
-   - TypeScript validation
-   - Playwright API automation
-   - API test reports and execution evidence
+## 2. Project Objectives
 
-3. **Performance Testing — Project 4**
-   - PostgreSQL 16 service
-   - Database schema and seed setup
-   - API health verification
-   - k6 performance smoke testing
-   - Performance summary and execution evidence
+The project aimed to:
 
-The results feed into a central quality gate. Deployment authorization runs only when the quality gate succeeds.
+1. Integrate existing QA automation projects into one workflow.
+2. Execute independent validation jobs in parallel.
+3. Establish measurable quality acceptance criteria.
+4. Enforce a central pass/fail quality gate.
+5. Preserve test evidence for inspection.
+6. Prevent deployment authorization when mandatory validation fails.
+7. Demonstrate controlled failure handling.
+8. Improve reproducibility through pinned upstream revisions.
 
-## 3. Pipeline Flow
+## 3. Implemented Architecture
 
-```text
-                 Code Push / Pull Request
-                           |
-                           v
-                Central QA Pipeline
-                           |
-             +-------------+-------------+
-             |             |             |
-             v             v             v
-          UI Tests      API Tests    Performance Tests
-             |             |             |
-             +-------------+-------------+
-                           |
-                           v
-                    Central Quality Gate
-                           |
-                  +--------+--------+
-                  |                 |
-                PASS              FAIL
-                  |                 |
-                  v                 v
-          Deployment          Authorization
-          Authorization         Blocked
-                  |
-                  v
-          Authorization Granted
-          (No production deployment)
-```
+The pipeline contains four logical stages:
 
-## 4. Quality Gate Policy
+1. Workflow initialization.
+2. Parallel UI, API, and performance validation.
+3. Central quality-gate evaluation.
+4. Conditional deployment authorization.
 
-The quality gate requires all mandatory validation jobs to succeed.
+The three validation jobs operate independently. The central gate evaluates their final results.
 
-Performance acceptance thresholds:
+Deployment authorization is granted only when every mandatory validation job succeeds.
 
-| Metric | Acceptance Threshold |
+The authorization stage does not perform an actual deployment.
+
+## 4. Integrated Projects
+
+| Project | Responsibility | Validation |
+|---|---|---|
+| QA-02 | UI quality | Playwright Chromium smoke tests |
+| QA-03 | API quality | TypeScript validation and API automation |
+| QA-04 | Performance quality | PostgreSQL-backed application and k6 smoke test |
+
+### Upstream repositories
+
+- [QA-02 — Playwright UI Automation Framework](https://github.com/TestimonyAkpunwoke/qa-02-playwright-ui-framework)
+- [QA-03 — API Manual and Automated Testing](https://github.com/TestimonyAkpunwoke/qa-03-api-manual-and-automatic-testing)
+- [QA-04 — Performance Testing and Analysis](https://github.com/TestimonyAkpunwoke/qa-04-performance-testing-and-analysis)
+
+## 5. Quality Acceptance Criteria
+
+The central pipeline enforces the following performance smoke thresholds from the QA-04 k6 script:
+
+| Metric | Acceptance criterion |
 |---|---|
 | HTTP request failure rate | Below 1% |
-| HTTP request duration (p95) | Below 500 ms |
-| k6 checks | 100% pass rate |
+| HTTP request duration | p95 below 100 ms |
+| k6 checks | At least 99% |
 
-Warnings and non-mandatory observations do not replace mandatory validation results.
+Additional mandatory conditions include:
 
-A failed mandatory job prevents the quality gate from passing.
+- Successful dependency installation.
+- Successful TypeScript validation where configured.
+- Successful UI and API automation.
+- Successful PostgreSQL initialization and readiness checks.
+- Successful application build and startup.
+- Successful execution of the performance smoke test.
 
-## 5. Evidence and Test Results
+The performance thresholds are acceptance criteria for the controlled CI environment, not production service-level objectives.
 
-The workflow uploads the following artifacts:
+## 6. Central Quality Gate
 
-- `ui-smoke-evidence`
-- `api-test-evidence`
-- `performance-smoke-evidence`
+The `Central Quality Gate` job evaluates:
 
-Artifacts preserve test reports and relevant execution evidence for review.
+- `ui-tests`
+- `api-tests`
+- `performance-tests`
 
-### Successful Pipeline Execution
+All three must report `success`.
 
-The integrated workflow completed successfully, with all validation jobs, the central quality gate, and deployment authorization passing.
+A failed, cancelled, or skipped mandatory job prevents the gate from passing.
 
-### Controlled Failure Simulation
+The deployment-authorization job depends on the successful completion of this gate.
 
-A deliberate failure was introduced into the UI validation job.
+## 7. Failure Simulation
 
-Observed behaviour:
+A controlled failure was introduced into the UI validation job.
 
-- UI smoke job failed.
-- API validation passed.
-- Performance validation passed.
-- Central quality gate failed.
-- Deployment authorization was skipped.
+Observed outcome:
 
-The temporary failure was removed, and a subsequent execution returned to a fully successful state.
+| Job | Result |
+|---|---|
+| UI validation | Failed |
+| API validation | Passed |
+| Performance validation | Passed |
+| Central Quality Gate | Failed |
+| Deployment Authorization | Skipped |
+
+The temporary failure was subsequently removed, and a later execution completed successfully.
+
+This demonstrates that the pipeline can isolate an individual validation failure while preventing overall quality approval.
 
 See [Failure Analysis](failure-analysis.md).
 
-## 6. Deployment Authorization
+## 8. Pipeline Evidence
 
-The project implements a deployment authorization stage rather than a production deployment.
+The last verified green baseline before this hardening pass was:
 
-This stage demonstrates that deployment permission is conditional on the central quality gate succeeding.
+- [Central QA Quality Pipeline — Run #7](https://github.com/TestimonyAkpunwoke/qa-05-cicd-quality-pipeline/actions/runs/52503616046)
 
-No production infrastructure or application deployment was performed.
+The historical controlled failure demonstration was:
 
-## 7. Engineering Decisions
+- [Central QA Quality Pipeline — Run #3](https://github.com/TestimonyAkpunwoke/qa-05-cicd-quality-pipeline/actions/runs/52494772738)
 
-- Independent validation jobs allow checks to run concurrently.
-- A centralized quality gate provides one overall validation outcome.
-- Mandatory checks prevent partial success from being treated as overall success.
-- Artifacts preserve evidence for audit and troubleshooting.
-- Controlled failure simulation verifies failure propagation and deployment blocking.
-- Existing project workflows remain separate from the centralized orchestration workflow.
+These runs document the earlier pipeline implementation. The current hardening changes require a new successful workflow execution before they can be considered validated.
 
-## 8. Current Limitations and Future Improvements
+The pipeline is configured to upload:
 
-The current implementation is a portfolio-grade CI/CD quality pipeline.
+- QA-02 Playwright HTML report and test-results evidence.
+- QA-03 Playwright HTML report and test-results evidence.
+- QA-04 k6 performance summary JSON and application log when available.
 
-Potential improvements include:
+Artifact upload is attempted even when preceding validation steps fail.
 
-1. Configure GitHub branch protection or repository rulesets to require the quality-gate status check before merging into `main`.
-2. Pin external project checkouts to specific commit SHAs for reproducible validation.
-3. Introduce an actual staging deployment after successful authorization.
-4. Add post-deployment health checks and rollback mechanisms.
-5. Add security scanning, dependency auditing, and container image scanning.
-6. Extend test execution to additional browser and environment combinations.
-7. Introduce environment approvals and deployment secrets for controlled releases.
+The k6 summary JSON is mandatory. The application log is supplementary diagnostic evidence collected when available.
 
-## 9. Conclusion
+Missing required evidence is treated as an error.
 
-The project demonstrates centralized orchestration of UI, API, and performance validation.
+## 9. Reproducibility and Upstream Change Control
 
-It establishes a measurable quality gate, preserves execution evidence, and demonstrates that failed mandatory validation prevents deployment authorization.
+The central pipeline references specific approved upstream commit SHAs for QA-02, QA-03, and QA-04.
 
-The resulting pipeline provides a foundation for quality-controlled software delivery and further DevOps automation.
+This prevents upstream changes from silently altering the code under test in the central pipeline.
+
+A separate Upstream Drift Detection workflow compares the approved revisions with the upstream repositories' current `main` branches.
+
+It runs on a daily schedule and supports manual execution.
+
+Detected drift requires review and an intentional update of the approved revisions.
+
+## 10. Repository Governance
+
+The `main` branch is protected by the `main-quality-gate` ruleset.
+
+The ruleset requires pull-request changes and the `Central Quality Gate` status check.
+
+This establishes a repository-level enforcement mechanism in addition to the workflow's internal quality gate.
+
+The workflow uses read-only repository contents permissions.
+
+## 11. Technology Stack
+
+- GitHub Actions
+- Git and GitHub
+- Node.js
+- TypeScript
+- Playwright
+- PostgreSQL 16
+- k6 2.4.0
+- YAML
+- Bash
+
+## 12. Engineering Decisions
+
+### Independent validation jobs
+
+The validation jobs run independently so that one failure does not prevent other useful validation evidence from being collected.
+
+### Centralized quality gate
+
+A dedicated quality gate provides one authoritative result for the mandatory validation jobs.
+
+### Pinned upstream revisions
+
+Fixed commit SHAs improve reproducibility and make upstream changes explicit.
+
+### Required evidence
+
+Artifact upload failures are treated as pipeline failures when required evidence is missing.
+
+### Separate drift detection
+
+Upstream change monitoring is separated from the main quality pipeline. A detected change does not automatically modify approved revisions.
+
+### Authorization instead of deployment
+
+The project demonstrates a deployment-control decision without introducing production infrastructure or claiming to deploy an application.
+
+## 13. Scope and Limitations
+
+### Implemented
+
+- Central orchestration of three QA projects.
+- Parallel automated validation.
+- Performance smoke thresholds.
+- Central quality-gate enforcement.
+- Conditional deployment authorization.
+- Test evidence collection.
+- Controlled failure simulation.
+- Upstream commit pinning.
+- Scheduled and manual upstream drift detection.
+- Protected main branch with required quality status check.
+
+### Not implemented
+
+- Actual production or staging deployment.
+- Post-deployment health verification.
+- Automated rollback.
+- Automatic upstream pin updates.
+- Cross-browser execution in the central UI job.
+- Automated deployment infrastructure.
+- Advanced release strategies such as canary or blue-green deployment.
+
+These limitations define the current project boundary and provide opportunities for future development.
+
+## 14. Future Improvements
+
+Potential enhancements include:
+
+1. Integrate a real deployment target.
+2. Add post-deployment smoke tests.
+3. Implement rollback procedures.
+4. Add security scanning and dependency vulnerability checks.
+5. Add automated code-quality analysis.
+6. Extend central UI validation to additional browsers.
+7. Introduce release approval and environment protection rules.
+8. Improve operational observability and failure notifications.
+
+## 15. Final Assessment
+
+QA-05 demonstrates how independent quality-engineering projects can be integrated into a centralized CI/CD workflow.
+
+The implementation establishes measurable acceptance criteria, collects validation evidence, evaluates mandatory job outcomes, and prevents deployment authorization when quality requirements are not satisfied.
+
+Combined with the controlled failure demonstration and repository protection rules, the project provides practical evidence of CI/CD quality governance and delivery-control engineering.
+
+The project is complete within its documented scope. The current hardening changes remain subject to a fresh successful pipeline execution and review before final acceptance.

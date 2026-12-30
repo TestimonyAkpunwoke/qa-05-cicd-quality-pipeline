@@ -2,221 +2,240 @@
 
 ## 1. Purpose
 
-This policy defines the minimum quality conditions that must be
-satisfied before a change can progress through the delivery pipeline.
+This policy defines the minimum quality conditions that must be satisfied before a change can receive deployment authorization through the Central QA Quality Pipeline.
 
-The quality gate provides an explicit pass/fail decision based on
-automated validation results.
+The quality gate provides an explicit pass/fail decision based on the results of mandatory automated validation jobs.
 
-A successful pipeline must demonstrate that mandatory quality
-conditions were satisfied, not merely that workflow steps executed.
+A successful pipeline must demonstrate that the required quality conditions were satisfied, not merely that workflow steps executed.
 
-## 2. Quality gate principles
+## 2. Quality Gate Principles
 
 The pipeline follows these principles:
 
 - Mandatory quality checks must pass.
-- Failed mandatory checks must block delivery.
+- Failed mandatory checks must block deployment authorization.
 - Independent checks should execute even when another check fails.
-- Test evidence should be retained for successful and failed runs.
+- Test evidence should be retained for successful and failed runs where possible.
 - Warnings must be distinguished from blocking failures.
-- Deployment must depend on a successful quality gate.
+- Deployment authorization must depend on a successful quality gate.
 - Quality thresholds must be explicit and measurable.
+- Missing mandatory validation results must never be interpreted as success.
 
-## 3. Mandatory quality checks
+## 3. Mandatory Quality Checks
 
 | Check | Requirement | Failure consequence |
 |---|---|---|
-| Dependency installation | npm ci succeeds | Block |
-| TypeScript validation | No type errors | Block |
-| UI automation | All mandatory smoke tests pass | Block |
-| API automation | All mandatory API tests pass | Block |
-| PostgreSQL readiness | Database accepts connections | Block |
-| API readiness | Application health check succeeds | Block |
-| Performance smoke | Defined k6 thresholds pass | Block |
-| Quality gate | All mandatory jobs pass | Block |
-| Deployment verification | Application health check succeeds | Fail deployment verification |
+| Dependency installation | `npm ci` succeeds | Block |
+| TypeScript validation | Type checking succeeds | Block |
+| UI automation | Chromium smoke command succeeds | Block |
+| API automation | API test command succeeds | Block |
+| PostgreSQL readiness | Database service becomes healthy | Block |
+| Database initialization | Schema and seed operations succeed | Block |
+| API readiness | Database health endpoint responds successfully | Block |
+| Performance smoke | All configured k6 thresholds pass | Block |
+| Central quality gate | All mandatory jobs report `success` | Block |
+| Deployment authorization | Runs only after successful gate | Authorization withheld |
 
-## 4. UI automation criteria
+## 4. UI Automation Criteria
 
-Project: QA-02
+**Project:** QA-02
 
-The central pipeline will execute the Chromium smoke suite.
+The central pipeline executes the Chromium smoke suite.
 
 Pass conditions:
 
-- Playwright execution completes successfully.
-- No mandatory smoke test fails.
-- The test process exits successfully.
+- Dependencies install successfully.
+- Chromium installation succeeds.
+- The Playwright smoke command completes successfully.
+- The test process exits with code zero.
 
-The existing cross-browser workflow remains responsible for
-Chromium, Firefox and WebKit validation.
+The central pipeline does not execute the full cross-browser suite. The upstream project retains its broader Chromium, Firefox, and WebKit configuration.
 
-## 5. API automation criteria
+## 5. API Automation Criteria
 
-Project: QA-03
+**Project:** QA-03
 
-The central pipeline will execute:
+The central pipeline executes:
 
-- TypeScript type checking.
+- TypeScript validation.
 - API automation tests.
 
 Pass conditions:
 
+- Dependencies install successfully.
 - TypeScript validation succeeds.
-- All mandatory API tests pass.
-- The test process exits successfully.
+- API automation succeeds.
+- The test process exits with code zero.
 
-## 6. Database and application readiness criteria
+The pipeline uses the existing `npm run test:ci` script.
 
-Project: QA-04
+## 6. Database and Application Readiness Criteria
+
+**Project:** QA-04
 
 The performance validation environment requires:
 
-- PostgreSQL service starts successfully.
+- PostgreSQL 16 service starts successfully.
 - Database schema initialization succeeds.
-- Database seed operation succeeds.
+- Database seeding succeeds.
+- Application build succeeds.
 - Application starts successfully.
-- Database health endpoint responds successfully.
+- The database health endpoint responds successfully.
 
-Failure of any required setup or readiness step blocks the
-performance validation job.
+Failure of any required setup or readiness step blocks the performance validation job.
 
-## 7. Performance quality thresholds
+## 7. Performance Quality Thresholds
 
-Project: QA-04
+The central pipeline executes the existing QA-04 k6 smoke script.
 
-The central pipeline will use the existing k6 smoke test and
-its configured thresholds.
+Its executable threshold configuration is the source of truth.
 
-Initial performance acceptance criteria:
-
-| Metric | Requirement |
+| Metric | Acceptance threshold |
 |---|---|
-| HTTP request failure rate | Below 1% |
-| p95 response duration | Below 500 ms |
-| Mandatory k6 checks | 100% pass |
+| HTTP request failure rate | `rate < 0.01` |
+| HTTP request duration | `p(95) < 100 ms` |
+| k6 checks | `rate >= 0.99` |
 
-These are initial engineering acceptance thresholds for this
-controlled test environment, not production service-level
-objectives.
+These thresholds represent engineering acceptance criteria for the controlled test environment. They are not production service-level objectives.
 
-The existing k6 script is the executable source of truth.
-The thresholds must be verified against its actual configuration
-before the central workflow is implemented.
+A failed k6 threshold causes the performance smoke command to fail and prevents the central quality gate from passing.
 
-## 8. Quality gate decision
+## 8. Quality Gate Decision
 
-The central quality gate depends on all mandatory validation jobs.
+The central quality gate depends on:
 
-The decision is binary:
+- `ui-tests`
+- `api-tests`
+- `performance-tests`
 
-PASS:
-- Every mandatory validation job succeeds.
-- The pipeline may proceed to an authorized deployment stage.
+The gate evaluates their final GitHub Actions results.
 
-FAIL:
-- At least one mandatory validation job fails.
-- Deployment is blocked.
-- Failure evidence is retained where possible.
+### PASS
 
-A skipped or cancelled mandatory job must never be interpreted
-as a successful quality check.
+The gate passes only when:
 
-## 9. Blocking failures and non-blocking warnings
+- UI validation reports `success`.
+- API validation reports `success`.
+- Performance validation reports `success`.
+
+### FAIL
+
+The gate fails when any mandatory job reports a result other than `success`.
+
+This includes:
+
+- `failure`
+- `cancelled`
+- `skipped`
+
+The gate uses `if: always()` so that it can evaluate the mandatory job outcomes after independent validation jobs finish.
+
+A failed quality gate prevents the deployment-authorization job from running.
+
+## 9. Blocking Failures and Non-Blocking Warnings
 
 ### Blocking failures
 
-Examples:
+Examples include:
 
 - Failed UI smoke test.
 - Failed API test.
 - TypeScript compilation error.
+- Dependency installation failure.
 - Database startup or readiness failure.
-- Application startup failure.
+- Application build or startup failure.
 - Performance threshold violation.
+- Missing required test evidence.
 - Failed mandatory quality gate.
 
-### Non-blocking warnings
+### Non-blocking observations
 
-Examples:
+Examples include:
 
 - Optional diagnostic information unavailable.
-- Non-critical report formatting issue.
-- Informational performance observation outside the
-  explicitly defined acceptance criteria.
+- Non-critical performance observations outside defined acceptance criteria.
+- Informational findings that do not violate mandatory thresholds.
 
 A warning must never silently override a mandatory failure.
 
-## 10. Artifact and evidence requirements
+## 10. Artifact and Evidence Requirements
 
-The pipeline should preserve:
+The pipeline attempts to preserve evidence after validation failures.
 
-- UI Playwright reports.
-- UI screenshots and traces when available.
-- API Playwright reports.
-- Performance smoke summaries.
-- Relevant application logs when setup or readiness fails.
+Required artifacts:
 
-Artifact upload should run even after a mandatory test failure,
-where possible.
-
-Artifact upload failure must be reported distinctly from
-the underlying test result.
-
-## 11. Deployment authorization
-
-Deployment is permitted only when:
-
-1. All mandatory quality jobs pass.
-2. The central quality gate passes.
-3. The workflow is running in an authorized deployment context.
-
-A failed quality gate must prevent deployment.
-
-Post-deployment verification is mandatory whenever deployment
-is executed.
-
-## 12. Failure demonstration requirements
-
-The project must demonstrate that quality gates work under
-failure conditions.
-
-Planned controlled experiments:
-
-| Experiment | Expected outcome |
+| Project | Required evidence |
 |---|---|
-| Introduce a failing UI assertion | UI job fails; deployment blocked |
-| Introduce a failing API assertion | API job fails; deployment blocked |
-| Violate a k6 threshold | Performance job fails; deployment blocked |
-| Simulate database unavailability | Performance setup fails; deployment blocked |
-| Simulate failed deployment health check | Deployment verification fails |
+| QA-02 | Playwright HTML report and test-results directory |
+| QA-03 | Playwright HTML report and test-results directory |
+| QA-04 | Mandatory k6 performance summary JSON and application log when available |
 
-These experiments must use controlled test changes and must
-not compromise the completed project repositories.
+The performance job also attempts to collect application logs.
 
-## 13. Policy maintenance
+The QA-04 performance evidence artifact includes the k6 summary JSON and the application log when available.
+
+The k6 summary JSON is mandatory. The application log is supplementary diagnostic evidence.
+
+Artifact upload steps use `if: always()` so that evidence collection is attempted even when preceding validation steps fail.
+
+The upload action uses `if-no-files-found: error`. Missing expected files are reported as failures rather than silently ignored.
+
+Optional screenshots and traces are not individually required because they depend on test failure conditions.
+
+## 11. Deployment Authorization
+
+Deployment authorization is permitted only when:
+
+1. All mandatory quality jobs succeed.
+2. The central quality gate succeeds.
+3. The workflow reaches the authorization stage.
+
+The implemented authorization job reports that deployment is authorized.
+
+It does not perform an actual production or staging deployment.
+
+Post-deployment verification and rollback are not implemented and remain future enhancements.
+
+## 12. Failure Demonstration
+
+The project includes a controlled failure simulation.
+
+A temporary deliberate failure was introduced into the UI validation job.
+
+Observed outcome:
+
+| Job | Result |
+|---|---|
+| UI Smoke Tests - Chromium | Failed |
+| API Tests | Passed |
+| Performance Tests | Passed |
+| Central Quality Gate | Failed |
+| Deployment Authorization | Skipped |
+
+The temporary failure was removed, and a subsequent execution completed successfully.
+
+This experiment demonstrates that a failed mandatory validation prevents deployment authorization.
+
+Other experiments, such as deliberately violating API, database, or performance conditions, remain possible future validation exercises unless separately documented as completed.
+
+## 13. Policy Maintenance
 
 Thresholds and mandatory checks should be reviewed when:
 
 - Application behaviour changes.
 - Test coverage changes.
 - Performance baselines change.
+- Upstream revisions are updated.
 - Deployment architecture changes.
-- New risks are identified.
+- New engineering risks are identified.
 
-Any change to quality acceptance criteria should be documented
-and justified.
+Any change to quality acceptance criteria should be documented and justified.
 
-## 14. Definition of success
+## 14. Definition of Success
 
-The quality gate is considered effective when it demonstrates
-both outcomes:
+The quality gate is considered effective when it demonstrates both outcomes:
 
-- A valid change passes all mandatory checks and is permitted
-  to progress.
-- An invalid change fails the relevant checks and is prevented
-  from progressing.
+- A valid change passes mandatory validation and receives deployment authorization.
+- An invalid change fails the relevant checks and is prevented from receiving deployment authorization.
 
-A pipeline that only demonstrates successful execution is
-not sufficient evidence of effective quality governance.
+A pipeline that only demonstrates successful execution is insufficient evidence of effective quality governance.

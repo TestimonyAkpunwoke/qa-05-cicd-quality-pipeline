@@ -11,7 +11,6 @@ permissions:
   contents: read
 
 jobs:
-
   ui-tests:
     name: UI Smoke Tests - Chromium
     runs-on: ubuntu-latest
@@ -25,7 +24,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: TestimonyAkpunwoke/qa-02-playwright-ui-framework
-          ref: main
+          ref: 1b71c1c6749742e36abcf585efb969fdbe850fc5
           path: projects/qa-02
 
       - name: Set up Node.js
@@ -55,7 +54,7 @@ jobs:
           path: |
             projects/qa-02/playwright-report/
             projects/qa-02/test-results/
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 14
 
   api-tests:
@@ -71,7 +70,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: TestimonyAkpunwoke/qa-03-api-manual-and-automatic-testing
-          ref: main
+          ref: f6e56cdfbab58c7703831ade535a4ad98bd2d464
           path: projects/qa-03
 
       - name: Set up Node.js
@@ -97,7 +96,7 @@ jobs:
           path: |
             projects/qa-03/playwright-report/
             projects/qa-03/test-results/
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 14
 
   performance-tests:
@@ -133,7 +132,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: TestimonyAkpunwoke/qa-04-performance-testing-and-analysis
-          ref: main
+          ref: f7e3103d95bf15dcf561ff69e93ab10efd34f708
           path: projects/qa-04
 
       - name: Set up Node.js
@@ -223,13 +222,25 @@ jobs:
             cp /tmp/booking-api.log projects/qa-04/results/ci-smoke/
           fi
 
+      - name: Verify required k6 summary
+        if: always()
+        run: |
+          SUMMARY="projects/qa-04/results/ci-smoke/ci-smoke-summary.json"
+
+          if [ ! -s "$SUMMARY" ]; then
+            echo "::error::Required k6 summary JSON is missing or empty."
+            exit 1
+          fi
+
+          echo "Required k6 summary evidence exists."
+
       - name: Upload performance evidence
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: performance-smoke-evidence
           path: projects/qa-04/results/ci-smoke/
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 30
 
   quality-gate:
@@ -261,7 +272,7 @@ jobs:
           fi
 
           echo "QUALITY GATE: PASS"
-    
+
   deployment-authorization:
     name: Deployment Authorization
     runs-on: ubuntu-latest

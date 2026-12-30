@@ -1,194 +1,336 @@
-# QA-05: CI/CD Pipeline Execution Strategy
+# QA-05: Central CI/CD Pipeline Strategy
 
 ## 1. Purpose
 
-This document defines how the central quality pipeline is triggered,
-how its jobs execute, how test evidence is collected, and how failures
-affect delivery decisions.
+This document defines how the central quality pipeline is triggered, how its validation jobs execute, how evidence is collected, and how validation outcomes affect deployment authorization.
 
-The pipeline coordinates QA-02, QA-03 and QA-04.
+The strategy integrates three independent QA projects into one centralized GitHub Actions workflow.
 
-## 2. Pipeline triggers
+The objective is to establish a reproducible and enforceable quality-control process before deployment authorization.
 
-The initial pipeline supports three triggers:
+## 2. Pipeline Objectives
+
+The pipeline is designed to:
+
+- Coordinate independent UI, API, and performance validation.
+- Execute mandatory checks in parallel where possible.
+- Enforce measurable quality acceptance criteria.
+- Aggregate validation outcomes through a central quality gate.
+- Preserve diagnostic evidence.
+- Prevent deployment authorization when mandatory checks fail.
+- Detect changes in approved upstream repositories.
+- Maintain reproducible validation through pinned revisions.
+
+## 3. Workflow Triggers
+
+The main quality workflow supports three triggers.
 
 | Trigger | Purpose |
 |---|---|
-| Pull request to main | Validate proposed changes |
-| Push to main | Validate committed changes |
-| Manual dispatch | Allow controlled execution when needed |
+| Push to `main` | Validate changes merged into the main branch |
+| Pull request targeting `main` | Validate proposed changes before merging |
+| Manual dispatch | Allow an authorized user to execute the workflow manually |
 
-The pipeline will initially run against the latest main branch of each
-integrated QA repository.
+The upstream drift-detection workflow is independent of the main quality pipeline.
 
-## 3. Pipeline execution stages
+It supports:
 
-### Stage A: Initialization
+- A daily schedule at 06:00 UTC.
+- Manual execution through `workflow_dispatch`.
 
-- Start the GitHub Actions workflow.
-- Check out the Project 5 repository.
-- Prepare the execution environment.
-- Retrieve the three integrated QA repositories.
+The drift workflow does not automatically update approved upstream revisions.
 
-### Stage B: Parallel quality validation
+## 4. Integrated Validation Projects
 
-The following jobs execute independently and can run in parallel.
+The central pipeline integrates three upstream repositories.
 
-**UI validation — QA-02**
+| Project | Validation responsibility | Execution |
+|---|---|---|
+| QA-02 | UI automation | Playwright Chromium smoke tests |
+| QA-03 | API automation | TypeScript validation and API tests |
+| QA-04 | Performance testing | PostgreSQL-backed application and k6 smoke test |
 
-- Install Node.js dependencies using npm ci.
-- Install the Chromium browser.
-- Execute the existing UI smoke test command.
-- Preserve Playwright reports and failure evidence.
+Each project is checked out at an approved commit revision.
 
-**API validation — QA-03**
+## 5. Pipeline Execution Strategy
 
-- Install Node.js dependencies using npm ci.
-- Execute TypeScript type checking.
-- Execute the existing API automation suite.
-- Preserve Playwright reports and failure evidence.
+The central workflow is organized into four logical stages.
 
-**Performance validation — QA-04**
+### Stage A: Workflow Initialization
 
-- Provision PostgreSQL.
-- Install Node.js dependencies.
-- Validate TypeScript and build the API.
-- Initialize and seed the database.
-- Start the API and verify database connectivity.
-- Execute the k6 performance smoke test.
-- Preserve the performance summary.
+GitHub Actions initializes the workflow and prepares the runner environment.
 
-### Stage C: Central quality gate
+The workflow checks out the central repository and the relevant upstream project revisions.
 
-The quality gate depends on all mandatory validation jobs.
+Dependencies are installed using the projects' lockfiles through `npm ci`.
 
-It evaluates whether:
+### Stage B: Parallel Quality Validation
 
-- UI validation passed.
-- API validation passed.
-- Performance validation passed.
+Three independent jobs execute.
 
-If any mandatory job fails, the central quality gate fails.
+#### 5.2.1 UI Validation
 
-A failed quality gate must prevent deployment.
+**Project:** QA-02
 
-### Stage D: Deployment and verification
+Execution:
 
-Deployment is a later pipeline stage.
+1. Check out the approved QA-02 revision.
+2. Configure Node.js.
+3. Install dependencies.
+4. Install Chromium.
+5. Execute the tagged smoke suite.
+6. Upload Playwright evidence.
 
-It will only proceed after successful mandatory quality validation.
+Command:
 
-Post-deployment verification will include:
+```bash
+npx playwright test --grep @smoke --project=chromium
+```
 
-- Application health check.
-- Basic deployment smoke test.
-- Verification that the deployed application is responding correctly.
+The central workflow runs Chromium smoke tests only. It does not execute the complete cross-browser suite.
 
-The deployment target will be selected during the deployment implementation stage.
+#### 5.2.2 API Validation
 
-## 4. Execution strategy
+**Project:** QA-03
 
-### Parallel execution
+Execution:
 
-UI, API and performance validation are independent jobs.
+1. Check out the approved QA-03 revision.
+2. Configure Node.js.
+3. Install dependencies.
+4. Run TypeScript validation.
+5. Execute API automation.
+6. Upload Playwright evidence.
 
-They should execute concurrently to reduce total pipeline duration.
+Command:
 
-The central quality gate waits for all mandatory jobs to finish.
+```bash
+npm run test:ci
+```
 
-### Failure handling
+This uses the existing upstream script to perform TypeScript validation and API tests.
 
-The pipeline must not hide mandatory test failures.
+#### 5.2.3 Performance Validation
 
-A failed test, failed build, unavailable database or failed performance
-threshold must produce a failed job.
+**Project:** QA-04
 
-Failure evidence should still be uploaded whenever possible.
+Execution:
 
-The pipeline should continue collecting results from independent jobs
-even if one job fails.
+1. Start PostgreSQL 16 as a GitHub Actions service.
+2. Check out the approved QA-04 revision.
+3. Configure Node.js.
+4. Install dependencies.
+5. Run TypeScript validation.
+6. Build the application.
+7. Initialize the database schema.
+8. Seed the database.
+9. Start the booking API.
+10. Verify database readiness through the health endpoint.
+11. Install k6 2.4.0.
+12. Execute the performance smoke test.
+13. Collect application logs when available.
+14. Upload performance evidence.
 
-### Timeouts
+The performance workflow uses the existing QA-04 smoke script.
 
-Jobs should have explicit timeout limits to prevent indefinitely
-running workflows.
+### Stage C: Central Quality Gate
 
-Timeouts will be selected according to the expected duration of each job.
+The central quality gate depends on all three mandatory validation jobs:
 
-## 5. Performance execution policy
+- `ui-tests`
+- `api-tests`
+- `performance-tests`
 
-The normal pull-request pipeline runs a short k6 performance smoke test.
+The gate evaluates their final GitHub Actions results.
 
-Longer performance profiles remain separate:
+A successful outcome requires all three jobs to report `success`.
 
-- Baseline testing.
-- Load testing.
-- Stress testing.
-- Spike testing.
-- Endurance testing.
+The gate fails when any mandatory job reports:
 
-These longer tests will be available through manual or scheduled execution.
+- `failure`
+- `cancelled`
+- `skipped`
 
-This prevents lengthy performance tests from slowing down routine
-pull-request feedback.
+The gate uses `if: always()` so that it can evaluate mandatory job outcomes even after validation failures.
 
-## 6. Test evidence and artifacts
+### Stage D: Deployment Authorization
 
-The pipeline should retain relevant execution evidence.
+Deployment authorization depends on a successful central quality gate.
 
-| Project | Evidence |
+When the gate passes, the authorization job runs and reports that deployment is authorized.
+
+This is an authorization demonstration only. No application deployment is performed.
+
+## 6. Performance Acceptance Criteria
+
+The QA-04 k6 smoke script defines the performance acceptance thresholds.
+
+| Metric | Threshold |
 |---|---|
-| QA-02 | Playwright HTML report, screenshots and traces when available |
-| QA-03 | Playwright API report and test results |
-| QA-04 | k6 performance summary and relevant logs |
+| HTTP request failure rate | Below 1% |
+| p95 response duration | Below 100 ms |
+| k6 checks | At least 99% pass rate |
 
-Artifacts should be uploaded even when tests fail, where possible.
+These thresholds are intended for the controlled CI smoke environment.
 
-Artifact retention should be explicitly configured.
+They are not production service-level objectives or guarantees of production capacity.
 
-## 7. Permissions and security
+A threshold violation causes the performance smoke test to fail.
 
-- Use least-privilege GitHub Actions permissions.
-- Do not store credentials in source code.
-- Use GitHub Secrets for sensitive values.
-- Use GitHub Environments for deployment controls where appropriate.
-- Avoid exposing secrets in workflow logs.
+## 7. Evidence Collection Strategy
 
-## 8. Upstream repository changes
+Evidence collection is part of the quality pipeline.
 
-Each integrated QA project retains its own independent CI workflow.
+| Project | Artifact | Contents |
+|---|---|---|
+| QA-02 | `ui-smoke-evidence` | Playwright HTML report and test-results directory |
+| QA-03 | `api-test-evidence` | Playwright HTML report and test-results directory |
+| QA-04 | `performance-smoke-evidence` | Mandatory k6 summary JSON and application log when available |
 
-A change to an upstream repository does not automatically trigger
-the Project 5 workflow.
+Artifact uploads use `if: always()` to attempt evidence collection after preceding validation failures.
 
-The initial central pipeline will run when Project 5 itself is
-triggered, using the latest main-branch versions of the integrated
-repositories.
+The upload configuration uses `if-no-files-found: error`.
 
-A future enhancement may introduce cross-repository triggers or
-scheduled integration runs.
+This ensures that missing required evidence is not silently ignored.
 
-## 9. Concurrency and reproducibility
+Optional screenshots and traces depend on the test execution and failure conditions.
 
-The pipeline should avoid unnecessary overlapping executions for
-the same change.
+The QA-04 performance summary is mandatory. Application logs are supplementary diagnostic evidence and are included when available.
 
-Project versions, Node.js versions, browser versions and test
-dependencies should be controlled where practical.
+Artifact retention is configured in the workflow.
 
-The initial implementation uses main-branch checkouts. A later
-improvement can pin upstream repositories to specific commit SHAs
-for reproducible integration runs.
+## 8. Failure Handling Strategy
 
-## 10. Success criteria
+The pipeline separates validation execution from quality evaluation.
 
-The pipeline is successful when:
+If one validation job fails, independent validation jobs can still complete.
 
-- All mandatory validation jobs complete successfully.
-- The central quality gate passes.
-- Test evidence is available.
-- Deployment is permitted only after the quality gate passes.
-- Post-deployment verification succeeds when deployment is enabled.
+The central quality gate evaluates all mandatory job results after they finish.
 
-A green workflow without meaningful quality enforcement does not
-satisfy this project's objectives.
+If any mandatory job does not succeed:
+
+1. The central gate fails.
+2. Deployment authorization is skipped.
+3. Available test evidence remains available for diagnosis.
+
+This design prevents partial validation success from being interpreted as overall quality approval.
+
+## 9. Upstream Revision Management
+
+The central workflow uses approved commit SHAs rather than tracking upstream `main` branches directly.
+
+Approved revisions:
+
+| Project | Commit SHA |
+|---|---|
+| QA-02 | `1b71c1c6749742e36abcf585efb969fdbe850fc5` |
+| QA-03 | `f6e56cdfbab58c7703831ade535a4ad98bd2d464` |
+| QA-04 | `f7e3103d95bf15dcf561ff69e93ab10efd34f708` |
+
+This provides deterministic source selection for the central validation process.
+
+The separate drift-detection workflow compares each approved revision with the current upstream `main` branch.
+
+When drift is detected, the workflow reports a failure.
+
+The expected response is to review the upstream changes, assess their impact, update the approved revision deliberately, and validate the central pipeline again.
+
+Automatic revision updates are not implemented.
+
+## 10. Execution Environment
+
+The central pipeline uses:
+
+- GitHub-hosted Ubuntu runners.
+- Node.js 24.
+- PostgreSQL 16.
+- Playwright from the upstream projects.
+- k6 2.4.0.
+- GitHub Actions workflow orchestration.
+
+Dependencies are installed from project lockfiles to improve reproducibility.
+
+The performance database uses a CI-only test credential. It is not a production credential.
+
+## 11. Security and Permissions
+
+The central workflow declares read-only repository contents permissions.
+
+The workflow does not require production deployment credentials because actual deployment is outside the implemented scope.
+
+The current implementation does not configure production secrets or deployment environments.
+
+Future deployment integration should use protected GitHub Environments, appropriately scoped secrets, and approval controls.
+
+## 12. Timeouts and Execution Control
+
+The main validation jobs have configured execution timeouts.
+
+| Job | Timeout |
+|---|---|
+| UI tests | 15 minutes |
+| API tests | 15 minutes |
+| Performance tests | 15 minutes |
+| Central quality gate | 5 minutes |
+
+The drift-detection workflow also has a bounded execution timeout.
+
+Explicit workflow concurrency controls are not currently configured.
+
+## 13. Repository-Level Enforcement
+
+The `main-quality-gate` ruleset protects the `main` branch.
+
+It requires pull-request changes and the `Central Quality Gate` status check.
+
+This means that a failed required quality gate prevents the corresponding pull request from satisfying the configured branch protection requirement.
+
+The workflow's internal gate and repository-level branch protection provide complementary enforcement.
+
+## 14. Success Criteria
+
+The pipeline is considered successful when:
+
+- UI validation succeeds.
+- API validation succeeds.
+- Performance validation succeeds.
+- Required evidence is uploaded.
+- The central quality gate succeeds.
+- Deployment authorization executes.
+
+A failed mandatory validation must prevent deployment authorization.
+
+A green validation workflow demonstrates permission to proceed, not proof that a production deployment occurred.
+
+## 15. Current Scope and Limitations
+
+Implemented:
+
+- Centralized validation orchestration.
+- Parallel UI, API, and performance jobs.
+- Central quality-gate enforcement.
+- Performance smoke thresholds.
+- Test evidence collection.
+- Conditional deployment authorization.
+- Controlled failure demonstration.
+- Pinned upstream revisions.
+- Scheduled and manual upstream drift detection.
+- Protected main branch.
+
+Not implemented:
+
+- Actual production or staging deployment.
+- Post-deployment verification.
+- Automated rollback.
+- Automatic upstream revision updates.
+- Full cross-browser execution in the central UI workflow.
+- Explicit concurrency controls.
+- Advanced release strategies.
+
+## 16. Strategy Summary
+
+The pipeline combines mandatory quality enforcement, failure evidence collection, deployment authorization, and upstream change monitoring.
+
+It establishes a controlled path from automated validation to an explicit quality decision.
+
+The strategy deliberately separates quality validation from actual deployment automation.

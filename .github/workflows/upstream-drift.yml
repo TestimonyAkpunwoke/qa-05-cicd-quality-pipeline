@@ -1,0 +1,68 @@
+name: Upstream Drift Detection
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  detect-upstream-drift:
+    name: Detect Upstream Repository Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Compare upstream main branches with approved pins
+        env:
+          QA02_EXPECTED: 1b71c1c6749742e36abcf585efb969fdbe850fc5
+          QA03_EXPECTED: f6e56cdfbab58c7703831ade535a4ad98bd2d464
+          QA04_EXPECTED: f7e3103d95bf15dcf561ff69e93ab10efd34f708
+        run: |
+          set -e
+
+          check_upstream() {
+            local name="$1"
+            local repository="$2"
+            local expected="$3"
+
+            echo "Checking $name..."
+
+            actual=$(git ls-remote \
+              "https://github.com/${repository}.git" \
+              refs/heads/main | cut -f1)
+
+            if [ -z "$actual" ]; then
+              echo "ERROR: Could not retrieve $name main branch."
+              return 1
+            fi
+
+            echo "Approved: $expected"
+            echo "Current:  $actual"
+
+            if [ "$actual" != "$expected" ]; then
+              echo "DRIFT DETECTED: $name has changed."
+              return 1
+            fi
+
+            echo "NO DRIFT: $name matches its approved pin."
+          }
+
+          check_upstream \
+            "QA-02 UI" \
+            "TestimonyAkpunwoke/qa-02-playwright-ui-framework" \
+            "$QA02_EXPECTED"
+
+          check_upstream \
+            "QA-03 API" \
+            "TestimonyAkpunwoke/qa-03-api-manual-and-automatic-testing" \
+            "$QA03_EXPECTED"
+
+          check_upstream \
+            "QA-04 Performance" \
+            "TestimonyAkpunwoke/qa-04-performance-testing-and-analysis" \
+            "$QA04_EXPECTED"
+
+          echo "All upstream repositories match their approved pins."
